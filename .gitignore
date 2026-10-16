@@ -9,6 +9,7 @@ build_*
 cmake-build-*/*
 build
 .cache/*
+.clangd
 .DS_Store
 .idea
 .ccls-cache
