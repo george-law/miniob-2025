@@ -18,6 +18,19 @@ See the Mulan PSL v2 for more details. */
 
 using namespace std;
 
+TEST(ParserTest, date_column_test)
+{
+  ParsedSqlResult result;
+  ASSERT_EQ(RC::SUCCESS, parse("create table t(id int, birthday date);", &result));
+  ASSERT_EQ(1, result.sql_nodes().size());
+
+  const ParsedSqlNode &node = *result.sql_nodes().front();
+  ASSERT_EQ(SCF_CREATE_TABLE, node.flag);
+  ASSERT_EQ(2, node.create_table.attr_infos.size());
+  EXPECT_EQ(AttrType::DATES, node.create_table.attr_infos[1].type);
+  EXPECT_EQ(4, node.create_table.attr_infos[1].length);
+}
+
 TEST(ParserTest, DISABLED_aggregation_test)
 {
   ParsedSqlResult result;

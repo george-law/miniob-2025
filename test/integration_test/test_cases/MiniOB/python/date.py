@@ -27,6 +27,9 @@ def create_test_cases() -> TestCase:
     INSERT INTO date_table VALUES (7,'1970-1-1');
     INSERT INTO date_table VALUES (8,'2000-01-01');
     INSERT INTO date_table VALUES (9,'2038-1-19');
+    INSERT INTO date_table VALUES (10,'1969-12-31');
+    INSERT INTO date_table VALUES (11,'2040-1-1');
+    INSERT INTO date_table VALUES (12,'2100-2-28');
     ''')
   for sql in insert_sqls:
     init_data_group.add_runtime_dml_instruction(sql)
@@ -36,6 +39,9 @@ def create_test_cases() -> TestCase:
     SELECT * FROM date_table WHERE u_date>'2020-1-20';
     SELECT * FROM date_table WHERE u_date<'2019-12-31';
     SELECT * FROM date_table WHERE u_date='2020-1-1';
+    SELECT * FROM date_table WHERE u_date!='2020-1-1';
+    SELECT * FROM date_table WHERE u_date<'1970-1-1';
+    SELECT * FROM date_table WHERE u_date>'2038-1-19';
     ''')
   compare_group = date_test.add_execution_group('compare', [init_data_group])
   for sql in compare_sqls:
@@ -59,10 +65,11 @@ def create_test_cases() -> TestCase:
   insert_invalid_date_group = date_test.add_execution_group('insert invalid date', [init_data_group])
   insert_invalid_date_sqls = util.myutil.split_and_strip_string(
     '''
-    INSERT INTO date_table VALUES (10,'2017-2-29');
-    INSERT INTO date_table VALUES (11,'2017-21-29');
-    INSERT INTO date_table VALUES (12,'2017-12-32');
-    INSERT INTO date_table VALUES (13,'2017-11-31');
+    INSERT INTO date_table VALUES (13,'2017-2-29');
+    INSERT INTO date_table VALUES (14,'2017-21-29');
+    INSERT INTO date_table VALUES (15,'2017-12-32');
+    INSERT INTO date_table VALUES (16,'2017-11-31');
+    INSERT INTO date_table VALUES (17,'2100-2-29');
     ''')
   for sql in insert_invalid_date_sqls:
     insert_invalid_date_group.add_runtime_dql_instruction(sql)
