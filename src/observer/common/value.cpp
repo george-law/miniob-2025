@@ -28,8 +28,7 @@ Value::Value(bool val) { set_boolean(val); }
 
 Value::Value(const char *s, int len /*= 0*/) { set_string(s, len); }
 
-Value::Value(const string_t& s) { set_string(s.data(), s.size()); }
-
+Value::Value(const string_t &s) { set_string(s.data(), s.size()); }
 
 Value::Value(const Value &other)
 {
@@ -120,7 +119,7 @@ void Value::set_data(char *data, int length)
       value_.int_value_ = *(int *)data;
       length_           = length;
     } break;
-    case AttrType::DATES: {
+    case AttrType::DATES: {  // add
       value_.int_value_ = *(int *)data;
       length_           = length;
     } break;
@@ -161,7 +160,7 @@ void Value::set_boolean(bool val)
   length_            = sizeof(val);
 }
 
-void Value::set_date(int val)
+void Value::set_date(int val)  // add !!!
 {
   reset();
   attr_type_        = AttrType::DATES;
@@ -195,12 +194,11 @@ void Value::set_empty_string(int len)
   reset();
   attr_type_ = AttrType::CHARS;
 
-  own_data_ = true;
+  own_data_             = true;
   value_.pointer_value_ = new char[len + 1];
   length_               = len;
   memset(value_.pointer_value_, 0, len);
   value_.pointer_value_[len] = '\0';
-  
 }
 
 void Value::set_value(const Value &value)
@@ -218,7 +216,7 @@ void Value::set_value(const Value &value)
     case AttrType::BOOLEANS: {
       set_boolean(value.get_boolean());
     } break;
-    case AttrType::DATES: {
+    case AttrType::DATES: {  // add
       set_date(value.get_date());
     } break;
     default: {
@@ -260,7 +258,10 @@ string Value::to_string() const
   return res;
 }
 
-int Value::compare(const Value &other) const { return DataType::type_instance(this->attr_type_)->compare(*this, other); }
+int Value::compare(const Value &other) const
+{
+  return DataType::type_instance(this->attr_type_)->compare(*this, other);
+}
 
 int Value::get_int() const
 {
@@ -276,7 +277,7 @@ int Value::get_int() const
     case AttrType::INTS: {
       return value_.int_value_;
     }
-    case AttrType::DATES: {
+    case AttrType::DATES: {  // add
       return value_.int_value_;
     }
     case AttrType::FLOATS: {
@@ -368,7 +369,7 @@ bool Value::get_boolean() const
   return false;
 }
 
-int Value::get_date() const
+int Value::get_date() const  // add
 {
   if (attr_type_ != AttrType::DATES) {
     LOG_WARN("value type is not DATE. type=%d", attr_type_);

@@ -58,6 +58,8 @@ public:
 
   void reset();
 
+  // 封装 DataType 的操作，打包进 Value
+  // 按照结果（result）的数据类型执行对应操作
   static RC add(const Value &left, const Value &right, Value &result)
   {
     return DataType::type_instance(result.attr_type())->add(left, right, result);

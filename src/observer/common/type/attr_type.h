@@ -26,6 +26,7 @@ enum class AttrType
   MAXTYPE,   ///< 请在 UNDEFINED 与 MAXTYPE 之间增加新类型
 };
 
+// 数据类型的一些函数，包括与字符串的相互转换、判断类型是否是数字型或字符串型
 const char *attr_type_to_string(AttrType type);
 AttrType    attr_type_from_string(const char *s);
 bool        is_numerical_type(AttrType type);

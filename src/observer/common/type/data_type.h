@@ -102,5 +102,6 @@ public:
 protected:
   AttrType attr_type_;
 
+  // 静态数据，在 data_type.cpp 中完成初始化填充，存指向各个 data_type 实例对象的指针
   static array<unique_ptr<DataType>, static_cast<int>(AttrType::MAXTYPE)> type_instances_;
 };

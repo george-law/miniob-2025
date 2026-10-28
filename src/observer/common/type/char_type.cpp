@@ -27,15 +27,16 @@ RC CharType::set_value_from_str(Value &val, const string &data) const
   return RC::SUCCESS;
 }
 
+// 在 parsing 阶段，date 类型数据会被认作是 Value(char) 型，因此需要在 resolving 阶段转换为 date
 RC CharType::cast_to(const Value &val, AttrType type, Value &result) const
 {
   switch (type) {
-    case AttrType::DATES: {
+    case AttrType::DATES: {  // add for date
       if (val.value_.pointer_value_ == nullptr) {
         return RC::INVALID_ARGUMENT;
       }
       const string date_string(val.value_.pointer_value_, val.length_);
-      return DateType::set_value_from_string(result, date_string);
+      return DateType::set_value_from_string(result, date_string);  // 交给 datetype 处理
     }
     default: return RC::UNIMPLEMENTED;
   }
@@ -47,7 +48,7 @@ int CharType::cast_cost(AttrType type)
   if (type == AttrType::CHARS) {
     return 0;
   }
-  if (type == AttrType::DATES) {
+  if (type == AttrType::DATES) {  // 字符串转日期是可以转的，成本低
     return 1;
   }
   return INT32_MAX;
