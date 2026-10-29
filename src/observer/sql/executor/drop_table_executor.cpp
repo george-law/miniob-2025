@@ -32,23 +32,19 @@ RC DropTableExecutor::execute(SQLStageEvent *sql_event)
       static_cast<int>(stmt->type()));
 
   DropTableStmt *drop_table_stmt = static_cast<DropTableStmt *>(stmt);
-  SqlResult     *sql_result      = session_event->sql_result();
   const char    *table_name      = drop_table_stmt->table_name().c_str();
 
   Db *db = session->get_current_db();
   if (db == nullptr) {
     LOG_WARN("cannot find current db");
-    sql_result->set_return_code(RC::SCHEMA_DB_NOT_EXIST);
-    sql_result->set_state_string("no db selected");
     return RC::SCHEMA_DB_NOT_EXIST;
   }
 
+  // 删除表失败时只返回错误码，不设置state string。
+  // 这样客户端得到的是标准的FAILURE，与其他DDL语句（比如创建重复的表）的表现保持一致
   rc = db->drop_table(table_name);
   if (OB_FAIL(rc)) {
     LOG_WARN("failed to drop table. table=%s, rc=%d:%s", table_name, rc, strrc(rc));
-    if (rc == RC::SCHEMA_TABLE_NOT_EXIST) {
-      sql_result->set_state_string("Table not exists");
-    }
   }
 
   return rc;
