@@ -21,6 +21,7 @@ See the Mulan PSL v2 for more details. */
 #include "common/log/log.h"
 #include "common/os/path.h"
 #include "common/global_context.h"
+#include "catalog/catalog.h"
 #include "storage/common/meta_util.h"
 #include "storage/table/table.h"
 #include "storage/table/table_meta.h"
@@ -174,6 +175,43 @@ RC Db::create_table(const char *table_name, span<const AttrInfoSqlNode> attribut
   opened_tables_[table_name] = table;
   LOG_INFO("Create table success. table name=%s, table_id:%d", table_name, table_id);
   return RC::SUCCESS;
+}
+
+RC Db::drop_table(const char *table_name)
+{
+  RC rc = RC::SUCCESS;
+
+  if (common::is_blank(table_name)) {
+    LOG_WARN("table name cannot be empty");
+    return RC::INVALID_ARGUMENT;
+  }
+
+  auto iter = opened_tables_.find(table_name);
+  if (iter == opened_tables_.end()) {
+    LOG_WARN("table not exist. table=%s", table_name);
+    return RC::SCHEMA_TABLE_NOT_EXIST;
+  }
+
+  Table  *table    = iter->second;
+  int32_t table_id = table->table_id();
+
+  // 删除表。清理磁盘上的表文件、数据文件、索引文件，同时释放内存中的索引等资源
+  rc = table->drop();
+  if (OB_FAIL(rc)) {
+    LOG_ERROR("failed to drop table. table=%s, rc=%d:%s", table_name, rc, strrc(rc));
+  }
+
+  // 从内存中移除这个表
+  opened_tables_.erase(iter);
+  delete table;
+
+  // 清理内存中与表相关的统计信息
+  Catalog::get_instance().remove_table_stats(table_id);
+
+  if (OB_SUCC(rc)) {
+    LOG_INFO("Successfully drop table. table=%s, table_id=%d", table_name, table_id);
+  }
+  return rc;
 }
 
 Table *Db::find_table(const char *table_name) const

@@ -31,6 +31,17 @@ TEST(ParserTest, date_column_test)
   EXPECT_EQ(4, node.create_table.attr_infos[1].length);
 }
 
+TEST(ParserTest, drop_table_test)
+{
+  ParsedSqlResult result;
+  ASSERT_EQ(RC::SUCCESS, parse("drop table t_drop;", &result));
+  ASSERT_EQ(1, result.sql_nodes().size());
+
+  const ParsedSqlNode &node = *result.sql_nodes().front();
+  ASSERT_EQ(SCF_DROP_TABLE, node.flag);
+  EXPECT_EQ("t_drop", node.drop_table.relation_name);
+}
+
 TEST(ParserTest, DISABLED_aggregation_test)
 {
   ParsedSqlResult result;

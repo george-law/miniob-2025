@@ -71,6 +71,14 @@ public:
       const StorageFormat storage_format = StorageFormat::ROW_FORMAT);
 
   /**
+   * @brief 删除一个表
+   * @details 除了删除磁盘上与表相关的文件（表文件、数据文件、索引文件等），
+   * 还会释放内存中与表相关的资源，比如索引对象等
+   * @param table_name 表名
+   */
+  RC drop_table(const char *table_name);
+
+  /**
    * @brief 根据表名查找表
    */
   Table *find_table(const char *table_name) const;

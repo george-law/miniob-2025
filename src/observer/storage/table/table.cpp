@@ -16,6 +16,7 @@ See the Mulan PSL v2 for more details. */
 #include <string.h>
 
 #include "common/defs.h"
+#include "common/lang/filesystem.h"
 #include "common/lang/string.h"
 #include "common/lang/span.h"
 #include "common/lang/algorithm.h"
@@ -209,6 +210,79 @@ RC Table::get_record(const RID &rid, Record &record)
 const char *Table::name() const { return table_meta_.name(); }
 
 const TableMeta &Table::table_meta() const { return table_meta_; }
+
+/**
+ * @brief 删除磁盘上的一个文件
+ * @details 文件不存在时认为删除成功
+ */
+static RC remove_table_file(const string &file_name)
+{
+  error_code ec;
+  if (!filesystem::exists(file_name, ec)) {
+    if (ec) {
+      LOG_ERROR("failed to check whether file exists. file=%s, errmsg=%s", file_name.c_str(), ec.message().c_str());
+      return RC::IOERR_ACCESS;
+    }
+    // 文件不存在，不需要删除
+    return RC::SUCCESS;
+  }
+
+  if (!filesystem::remove(file_name, ec)) {
+    LOG_ERROR("failed to remove file. file=%s, errmsg=%s", file_name.c_str(), ec.message().c_str());
+    return RC::FILE_REMOVE;
+  }
+
+  LOG_INFO("Successfully remove file. file=%s", file_name.c_str());
+  return RC::SUCCESS;
+}
+
+RC Table::drop()
+{
+  RC rc = RC::SUCCESS;
+
+  // 先记录索引对应的文件名。释放资源之后，就拿不到索引的信息了
+  vector<string> index_files;
+  for (int i = 0; i < table_meta_.index_num(); i++) {
+    const IndexMeta *index_meta = table_meta_.index(i);
+    if (index_meta != nullptr) {
+      index_files.push_back(table_index_file(db_->path().c_str(), table_meta_.name(), index_meta->name()));
+    }
+  }
+
+  // 释放内存中的资源。
+  // engine_中持有索引对象和表数据文件关联的buffer pool，释放之后，
+  // 内存中的索引数据以及打开的文件描述符都会被回收，同时buffer pool也会
+  // 从BufferPoolManager中注销，这样后面就可以重新创建同名表了
+  engine_.reset();
+  if (lob_handler_ != nullptr) {
+    delete lob_handler_;
+    lob_handler_ = nullptr;
+  }
+
+  // 删除表在磁盘上的相关文件
+  vector<string> files;
+  files.push_back(table_meta_file(db_->path().c_str(), table_meta_.name()));
+  files.push_back(table_data_file(db_->path().c_str(), table_meta_.name()));
+  files.push_back(table_lob_file(db_->path().c_str(), table_meta_.name()));
+  files.insert(files.end(), index_files.begin(), index_files.end());
+
+  for (const string &file : files) {
+    RC tmp_rc = remove_table_file(file);
+    if (OB_FAIL(tmp_rc)) {
+      LOG_ERROR("failed to remove file of table. table=%s, file=%s, rc=%d:%s",
+          table_meta_.name(), file.c_str(), tmp_rc, strrc(tmp_rc));
+      // 记录第一个错误，但是继续删除其他的文件
+      if (OB_SUCC(rc)) {
+        rc = tmp_rc;
+      }
+    }
+  }
+
+  if (OB_SUCC(rc)) {
+    LOG_INFO("Successfully drop table. table=%s", table_meta_.name());
+  }
+  return rc;
+}
 
 RC Table::make_record(int value_num, const Value *values, Record &record)
 {
