@@ -103,6 +103,62 @@ RC HeapTableEngine::delete_record(const Record &record)
   return rc;
 }
 
+RC HeapTableEngine::update_record(const Record &old_record, const Record &new_record)
+{
+  RC rc = RC::SUCCESS;
+
+  // 更新索引。如果索引字段的值发生了变化，那么需要删除旧的索引项，再插入新的索引项
+  for (Index *index : indexes_) {
+    const IndexMeta &index_meta = index->index_meta();
+    const FieldMeta *field_meta = table_meta_->field(index_meta.field());
+    if (nullptr == field_meta) {
+      LOG_WARN("no such field in table. table=%s, index=%s, field=%s",
+          table_meta_->name(), index_meta.name(), index_meta.field());
+      continue;
+    }
+
+    const int offset = field_meta->offset();
+    const int len    = field_meta->len();
+    if (0 == memcmp(old_record.data() + offset, new_record.data() + offset, len)) {
+      // 索引字段的值没有发生变化，不需要更新索引
+      continue;
+    }
+
+    rc = index->delete_entry(old_record.data(), &old_record.rid());
+    if (OB_FAIL(rc)) {
+      LOG_WARN("failed to delete entry from index. table=%s, index=%s, rc=%s",
+          table_meta_->name(), index_meta.name(), strrc(rc));
+      return rc;
+    }
+
+    rc = index->insert_entry(new_record.data(), &old_record.rid());
+    if (OB_FAIL(rc)) {
+      LOG_WARN("failed to insert entry into index. table=%s, index=%s, rc=%s",
+          table_meta_->name(), index_meta.name(), strrc(rc));
+      // 插入新的索引项失败，把旧的索引项恢复回去
+      RC rollback_rc = index->insert_entry(old_record.data(), &old_record.rid());
+      if (OB_FAIL(rollback_rc)) {
+        LOG_ERROR("failed to rollback the entry of index. table=%s, index=%s, rc=%s",
+            table_meta_->name(), index_meta.name(), strrc(rollback_rc));
+      }
+      return rc;
+    }
+  }
+
+  // 更新记录本身的数据
+  rc = record_handler_->visit_record(old_record.rid(), [&new_record](Record &inplace_record) -> bool {
+    memcpy(inplace_record.data(), new_record.data(), inplace_record.len());
+    return true;
+  });
+  if (OB_FAIL(rc)) {
+    LOG_WARN("failed to update record. table=%s, rid=%s, rc=%s",
+        table_meta_->name(), old_record.rid().to_string().c_str(), strrc(rc));
+    return rc;
+  }
+
+  return RC::SUCCESS;
+}
+
 RC HeapTableEngine::get_record_scanner(RecordScanner *&scanner, Trx *trx, ReadWriteMode mode)
 {
   scanner = new HeapRecordScanner(table_, *data_buffer_pool_, trx, db_->log_handler(), mode, nullptr);

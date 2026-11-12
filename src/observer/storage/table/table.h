@@ -95,6 +95,15 @@ public:
   RC insert_chunk(const Chunk &chunk);
   RC delete_record(const Record &record);
 
+  /**
+   * @brief 更新一条记录
+   * @details 把旧记录的内容替换成新记录的内容。如果记录上有索引，
+   * 并且索引字段的值发生了变化，那么索引也需要同步更新。
+   * @param old_record 旧记录
+   * @param new_record 新记录
+   */
+  RC update_record(const Record &old_record, const Record &new_record);
+
   RC insert_record_with_trx(Record &record, Trx *trx);
   RC delete_record_with_trx(const Record &record, Trx *trx);
   RC update_record_with_trx(const Record &old_record, const Record &new_record, Trx *trx);
@@ -128,7 +137,9 @@ public:
 
   RC sync();
 
-private:
+  /**
+   * @brief 把一个值设置到记录中指定字段的位置
+   */
   RC set_value_to_record(char *record_data, const Value &value, const FieldMeta *field);
 
 private:
