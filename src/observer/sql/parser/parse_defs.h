@@ -86,10 +86,22 @@ struct ConditionSqlNode
  * 甚至可以包含复杂的表达式。
  */
 
+/**
+ * @brief 表示 FROM 中的一个表，以及它作为右表被 JOIN 时携带的 ON 条件
+ * @ingroup SQLParser
+ * @details relations[0] 是第一个表，通常没有 ON 条件；
+ *          relations[i]（i>=1）表示第 i 个 join 的右表，conditions 是该层 join 的 ON 条件。
+ */
+struct JoinSqlNode
+{
+  string                   relation_name;
+  vector<ConditionSqlNode> conditions;
+};
+
 struct SelectSqlNode
 {
   vector<unique_ptr<Expression>> expressions;  ///< 查询的表达式
-  vector<string>                 relations;    ///< 查询的表
+  vector<JoinSqlNode>            relations;    ///< 查询的表，按 FROM 顺序排列
   vector<ConditionSqlNode>       conditions;   ///< 查询条件，使用AND串联起来多个条件
   vector<unique_ptr<Expression>> group_by;     ///< group by clause
 };

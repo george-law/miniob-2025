@@ -88,71 +88,131 @@ RC LogicalPlanGenerator::create_plan(CalcStmt *calc_stmt, unique_ptr<LogicalOper
 
 RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<LogicalOperator> &logical_operator)
 {
-  unique_ptr<LogicalOperator> *last_oper = nullptr;
-
-  unique_ptr<LogicalOperator> table_oper(nullptr);
-  last_oper = &table_oper;
-  unique_ptr<LogicalOperator> predicate_oper;
-
-  RC rc = create_plan(select_stmt->filter_stmt(), predicate_oper);
-  if (OB_FAIL(rc)) {
-    LOG_WARN("failed to create predicate logical plan. rc=%s", strrc(rc));
-    return rc;
-  }
-
   const vector<Table *> &tables = select_stmt->tables();
-  for (Table *table : tables) {
 
-    unique_ptr<LogicalOperator> table_get_oper(new TableGetLogicalOperator(table, ReadWriteMode::READ_ONLY));
-    if (table_oper == nullptr) {
-      table_oper = std::move(table_get_oper);
-    } else {
-      JoinLogicalOperator *join_oper = new JoinLogicalOperator;
-      join_oper->add_child(std::move(table_oper));
-      join_oper->add_child(std::move(table_get_oper));
-      table_oper = unique_ptr<LogicalOperator>(join_oper);
+  auto create_table_get = [&](size_t index, unique_ptr<LogicalOperator> &oper) -> RC {
+    auto table_get_oper = make_unique<TableGetLogicalOperator>(tables[index], ReadWriteMode::READ_ONLY);
+
+    FilterStmt *table_filter = select_stmt->table_filter_stmt(index);
+    if (table_filter != nullptr) {
+      vector<unique_ptr<Expression>> predicates;
+      RC                             rc = create_filter_expressions(table_filter, predicates);
+      if (OB_FAIL(rc)) {
+        LOG_WARN("failed to create table filter expressions. index=%d, rc=%s", static_cast<int>(index), strrc(rc));
+        return rc;
+      }
+      table_get_oper->set_predicates(std::move(predicates));
+    }
+
+    oper = std::move(table_get_oper);
+    return RC::SUCCESS;
+  };
+
+  unique_ptr<LogicalOperator> current_oper;
+  if (!tables.empty()) {
+    RC rc = create_table_get(0, current_oper);
+    if (OB_FAIL(rc)) {
+      return rc;
     }
   }
 
-
-  if (predicate_oper) {
-    if (*last_oper) {
-      predicate_oper->add_child(std::move(*last_oper));
+  // 左深树：t0 JOIN t1 JOIN t2 ...。
+  // 每个 join 完成后，立刻用这一层的 ON 条件过滤，避免所有 ON 条件都堆到最上层。
+  for (size_t i = 1; i < tables.size(); i++) {
+    unique_ptr<LogicalOperator> table_get_oper;
+    RC                          rc = create_table_get(i, table_get_oper);
+    if (OB_FAIL(rc)) {
+      return rc;
     }
 
-    last_oper = &predicate_oper;
+    unique_ptr<LogicalOperator> join_oper = make_unique<JoinLogicalOperator>();
+    join_oper->add_child(std::move(current_oper));
+    join_oper->add_child(std::move(table_get_oper));
+    current_oper = std::move(join_oper);
+
+    FilterStmt *join_filter = select_stmt->join_filter_stmt(i);
+    if (join_filter != nullptr && !join_filter->filter_units().empty()) {
+      unique_ptr<LogicalOperator> join_predicate;
+      RC                          rc = create_plan(join_filter, join_predicate);
+      if (OB_FAIL(rc)) {
+        LOG_WARN("failed to create join predicate logical plan. rc=%s", strrc(rc));
+        return rc;
+      }
+
+      if (join_predicate) {
+        join_predicate->add_child(std::move(current_oper));
+        current_oper = std::move(join_predicate);
+      }
+    }
+  }
+
+  // WHERE 条件放在所有 join 之上。
+  if (select_stmt->filter_stmt() != nullptr) {
+    unique_ptr<LogicalOperator> where_predicate;
+    RC                          rc = create_plan(select_stmt->filter_stmt(), where_predicate);
+    if (OB_FAIL(rc)) {
+      LOG_WARN("failed to create predicate logical plan. rc=%s", strrc(rc));
+      return rc;
+    }
+
+    if (where_predicate) {
+      if (current_oper) {
+        where_predicate->add_child(std::move(current_oper));
+      }
+      current_oper = std::move(where_predicate);
+    }
   }
 
   unique_ptr<LogicalOperator> group_by_oper;
-  rc = create_group_by_plan(select_stmt, group_by_oper);
+  RC                          rc = create_group_by_plan(select_stmt, group_by_oper);
   if (OB_FAIL(rc)) {
     LOG_WARN("failed to create group by logical plan. rc=%s", strrc(rc));
     return rc;
   }
 
   if (group_by_oper) {
-    if (*last_oper) {
-      group_by_oper->add_child(std::move(*last_oper));
+    if (current_oper) {
+      group_by_oper->add_child(std::move(current_oper));
     }
-
-    last_oper = &group_by_oper;
+    current_oper = std::move(group_by_oper);
   }
 
-  unique_ptr<LogicalOperator> project_oper = make_unique<ProjectLogicalOperator>(std::move(select_stmt->query_expressions()));
-  if (*last_oper) {
-    project_oper->add_child(std::move(*last_oper));
+  unique_ptr<LogicalOperator> project_oper =
+      make_unique<ProjectLogicalOperator>(std::move(select_stmt->query_expressions()));
+  if (current_oper) {
+    project_oper->add_child(std::move(current_oper));
   }
 
-  last_oper = &project_oper;
-
-  logical_operator = std::move(*last_oper);
+  logical_operator = std::move(project_oper);
   return RC::SUCCESS;
 }
 
 RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<LogicalOperator> &logical_operator)
 {
-  RC                                  rc = RC::SUCCESS;
   vector<unique_ptr<Expression>> cmp_exprs;
+  RC                             rc = create_filter_expressions(filter_stmt, cmp_exprs);
+  if (OB_FAIL(rc)) {
+    return rc;
+  }
+
+  if (cmp_exprs.empty()) {
+    logical_operator.reset();
+    return RC::SUCCESS;
+  }
+
+  unique_ptr<ConjunctionExpr> conjunction_expr(new ConjunctionExpr(ConjunctionExpr::Type::AND, cmp_exprs));
+  logical_operator = unique_ptr<LogicalOperator>(new PredicateLogicalOperator(std::move(conjunction_expr)));
+  return RC::SUCCESS;
+}
+
+RC LogicalPlanGenerator::create_filter_expressions(
+    FilterStmt *filter_stmt, vector<unique_ptr<Expression>> &cmp_exprs)
+{
+  if (filter_stmt == nullptr) {
+    return RC::SUCCESS;
+  }
+
+  RC                             rc = RC::SUCCESS;
   const vector<FilterUnit *>    &filter_units = filter_stmt->filter_units();
   for (const FilterUnit *filter_unit : filter_units) {
     const FilterObj &filter_obj_left  = filter_unit->left();
@@ -171,11 +231,10 @@ RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<Logical
       auto right_to_left_cost = implicit_cast_cost(right->value_type(), left->value_type());
       if (left_to_right_cost <= right_to_left_cost && left_to_right_cost != INT32_MAX) {
         ExprType left_type = left->type();
-        auto cast_expr = make_unique<CastExpr>(std::move(left), right->value_type());
+        auto     cast_expr = make_unique<CastExpr>(std::move(left), right->value_type());
         if (left_type == ExprType::VALUE) {
           Value left_val;
-          if (OB_FAIL(rc = cast_expr->try_get_value(left_val)))
-          {
+          if (OB_FAIL(rc = cast_expr->try_get_value(left_val))) {
             LOG_WARN("failed to get value from left child", strrc(rc));
             return rc;
           }
@@ -185,11 +244,10 @@ RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<Logical
         }
       } else if (right_to_left_cost < left_to_right_cost && right_to_left_cost != INT32_MAX) {
         ExprType right_type = right->type();
-        auto cast_expr = make_unique<CastExpr>(std::move(right), left->value_type());
+        auto     cast_expr  = make_unique<CastExpr>(std::move(right), left->value_type());
         if (right_type == ExprType::VALUE) {
           Value right_val;
-          if (OB_FAIL(rc = cast_expr->try_get_value(right_val)))
-          {
+          if (OB_FAIL(rc = cast_expr->try_get_value(right_val))) {
             LOG_WARN("failed to get value from right child", strrc(rc));
             return rc;
           }
@@ -209,13 +267,6 @@ RC LogicalPlanGenerator::create_plan(FilterStmt *filter_stmt, unique_ptr<Logical
     cmp_exprs.emplace_back(cmp_expr);
   }
 
-  unique_ptr<PredicateLogicalOperator> predicate_oper;
-  if (!cmp_exprs.empty()) {
-    unique_ptr<ConjunctionExpr> conjunction_expr(new ConjunctionExpr(ConjunctionExpr::Type::AND, cmp_exprs));
-    predicate_oper = unique_ptr<PredicateLogicalOperator>(new PredicateLogicalOperator(std::move(conjunction_expr)));
-  }
-
-  logical_operator = std::move(predicate_oper);
   return rc;
 }
 

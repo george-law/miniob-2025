@@ -42,6 +42,18 @@ public:
   const vector<Table *> &tables() const { return tables_; }
   FilterStmt            *filter_stmt() const { return filter_stmt_; }
 
+  /// relations[i] 对应的 ON 条件（i==0 或没有 ON 条件时返回 nullptr）
+  FilterStmt *join_filter_stmt(size_t index) const
+  {
+    return index < join_filter_stmts_.size() ? join_filter_stmts_[index] : nullptr;
+  }
+
+  /// tables[i] 上可以下推的单表 WHERE 条件
+  FilterStmt *table_filter_stmt(size_t index) const
+  {
+    return index < table_filter_stmts_.size() ? table_filter_stmts_[index] : nullptr;
+  }
+
   vector<unique_ptr<Expression>> &query_expressions() { return query_expressions_; }
   vector<unique_ptr<Expression>> &group_by() { return group_by_; }
 
@@ -49,5 +61,7 @@ private:
   vector<unique_ptr<Expression>> query_expressions_;
   vector<Table *>                tables_;
   FilterStmt                    *filter_stmt_ = nullptr;
+  vector<FilterStmt *>           join_filter_stmts_;
+  vector<FilterStmt *>           table_filter_stmts_;
   vector<unique_ptr<Expression>> group_by_;
 };
