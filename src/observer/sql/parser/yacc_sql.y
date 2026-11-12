@@ -98,6 +98,8 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
         FROM
         WHERE
         AND
+        INNER
+        JOIN
         SET
         ON
         LOAD
@@ -133,7 +135,7 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
   vector<Value> *                            value_list;
   vector<ConditionSqlNode> *                 condition_list;
   vector<RelAttrSqlNode> *                   rel_attr_list;
-  vector<string> *                           relation_list;
+  vector<JoinSqlNode> *                      join_list;
   vector<string> *                           key_list;
   char *                                     cstring;
   int                                        number;
@@ -149,7 +151,7 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
 %destructor { delete $$; } <value_list>
 %destructor { delete $$; } <condition_list>
 // %destructor { delete $$; } <rel_attr_list>
-%destructor { delete $$; } <relation_list>
+%destructor { delete $$; } <join_list>
 %destructor { delete $$; } <key_list>
 
 %token <number> NUMBER
@@ -174,7 +176,7 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
 %type <cstring>             storage_format
 %type <key_list>            primary_key
 %type <key_list>            attr_list
-%type <relation_list>       rel_list
+%type <join_list>           rel_list
 %type <expression>          expression
 %type <expression>          aggregate_expression
 %type <expression_list>     expression_list
@@ -599,17 +601,36 @@ relation:
     ;
 rel_list:
     relation {
-      $$ = new vector<string>();
-      $$->push_back($1);
+      $$ = new vector<JoinSqlNode>();
+      JoinSqlNode node;
+      node.relation_name = $1;
+      $$->push_back(node);
     }
-    | relation COMMA rel_list {
-      if ($3 != nullptr) {
-        $$ = $3;
-      } else {
-        $$ = new vector<string>;
+    | rel_list COMMA relation {
+      $$ = $1;
+      JoinSqlNode node;
+      node.relation_name = $3;
+      $$->push_back(node);
+    }
+    | rel_list INNER JOIN relation ON condition_list {
+      $$ = $1;
+      JoinSqlNode node;
+      node.relation_name = $4;
+      if ($6 != nullptr) {
+        node.conditions.swap(*$6);
+        delete $6;
       }
-
-      $$->insert($$->begin(), $1);
+      $$->push_back(node);
+    }
+    | rel_list JOIN relation ON condition_list {
+      $$ = $1;
+      JoinSqlNode node;
+      node.relation_name = $3;
+      if ($5 != nullptr) {
+        node.conditions.swap(*$5);
+        delete $5;
+      }
+      $$->push_back(node);
     }
     ;
 
