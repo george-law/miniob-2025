@@ -38,6 +38,15 @@ RC CharType::cast_to(const Value &val, AttrType type, Value &result) const
       const string date_string(val.value_.pointer_value_, val.length_);
       return DateType::set_value_from_string(result, date_string);  // 交给 datetype 处理
     }
+    case AttrType::INTS: {
+      // 与 MySQL 行为一致：'16a' 按 16 参与数值比较，'abc' 按 0 处理
+      result.set_int(val.get_int());
+      return RC::SUCCESS;
+    }
+    case AttrType::FLOATS: {
+      result.set_float(val.get_float());
+      return RC::SUCCESS;
+    }
     default: return RC::UNIMPLEMENTED;
   }
   return RC::SUCCESS;
@@ -49,6 +58,10 @@ int CharType::cast_cost(AttrType type)
     return 0;
   }
   if (type == AttrType::DATES) {  // 字符串转日期是可以转的，成本低
+    return 1;
+  }
+  if (type == AttrType::INTS || type == AttrType::FLOATS) {
+    // 字符串和数字比较时，按 MySQL 的规则把字符串转成数字
     return 1;
   }
   return INT32_MAX;
