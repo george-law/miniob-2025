@@ -62,6 +62,19 @@ RC UpdateStmt::create(Db *db, const UpdateSqlNode &update_sql, Stmt *&stmt)
     return RC::SCHEMA_FIELD_NOT_EXIST;
   }
 
+  // The type check of the assignment is stricter than the one of the comparison:
+  // a string can not be assigned to a numeric field.
+  // When comparing, the string is converted to a number following the rule of MySQL,
+  // but when assigning, it is an error. (see CharType::cast_to)
+  if (update_sql.value.attr_type() == AttrType::CHARS &&
+      (field_meta->type() == AttrType::INTS || field_meta->type() == AttrType::FLOATS)) {
+    LOG_WARN("cannot assign a string to a numeric field. table=%s, field=%s, value=%s",
+        table_name,
+        update_sql.attribute_name.c_str(),
+        update_sql.value.to_string().c_str());
+    return RC::SCHEMA_FIELD_TYPE_MISMATCH;
+  }
+
   // check whether the value can be converted to the type of the field
   Value value;
   if (field_meta->type() != update_sql.value.attr_type()) {
