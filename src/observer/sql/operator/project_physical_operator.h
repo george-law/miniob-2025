@@ -50,4 +50,6 @@ public:
 private:
   vector<unique_ptr<Expression>>          expressions_;
   ExpressionTuple<unique_ptr<Expression>> tuple_;
+  /// 没有孩子算子时（SELECT 常量），只输出一行
+  bool emitted_ = false;
 };

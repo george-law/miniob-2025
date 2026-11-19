@@ -90,6 +90,10 @@ RC ExpressionBinder::bind_expression(unique_ptr<Expression> &expr, vector<unique
       return bind_arithmetic_expression(expr, bound_expressions);
     } break;
 
+    case ExprType::FUNCTION: {
+      return bind_function_expression(expr, bound_expressions);
+    } break;
+
     case ExprType::AGGREGATION: {
       ASSERT(false, "shouldn't be here");
     } break;
@@ -356,6 +360,77 @@ RC ExpressionBinder::bind_arithmetic_expression(
   unique_ptr<Expression> &right = child_bound_expressions[0];
   if (right.get() != right_expr.get()) {
     right_expr.reset(right.release());
+  }
+
+  bound_expressions.emplace_back(std::move(expr));
+  return RC::SUCCESS;
+}
+
+RC ExpressionBinder::bind_function_expression(
+    unique_ptr<Expression> &expr, vector<unique_ptr<Expression>> &bound_expressions)
+{
+  if (nullptr == expr) {
+    return RC::SUCCESS;
+  }
+
+  auto function_expr = static_cast<FunctionExpr *>(expr.get());
+
+  vector<unique_ptr<Expression>> &children = function_expr->children();
+  for (unique_ptr<Expression> &child_expr : children) {
+    vector<unique_ptr<Expression>> child_bound_expressions;
+
+    RC rc = bind_expression(child_expr, child_bound_expressions);
+    if (OB_FAIL(rc)) {
+      return rc;
+    }
+
+    if (child_bound_expressions.size() != 1) {
+      LOG_WARN("invalid children number of function expression: %d", child_bound_expressions.size());
+      return RC::INVALID_ARGUMENT;
+    }
+
+    if (child_bound_expressions[0].get() != child_expr.get()) {
+      child_expr.reset(child_bound_expressions[0].release());
+    }
+  }
+
+  // 参数绑定完成后再检查参数类型
+  switch (function_expr->function_type()) {
+    case FunctionExpr::FunctionType::DISTANCE: {
+      if (children.size() != 2 || children[0]->value_type() != AttrType::VECTORS ||
+          children[1]->value_type() != AttrType::VECTORS) {
+        LOG_WARN("DISTANCE requires two vector arguments");
+        return RC::INVALID_ARGUMENT;
+      }
+
+      const string distance_type = function_expr->distance_type();
+      if (distance_type != "COSINE" && distance_type != "EUCLIDEAN" && distance_type != "DOT") {
+        LOG_WARN("unsupported distance type: %s", distance_type.c_str());
+        return RC::INVALID_ARGUMENT;
+      }
+
+      // 常量/字段的维度可以在绑定阶段确定时，提前拒绝维度不一致，避免执行期报错断开连接
+      const int left_length  = children[0]->value_length();
+      const int right_length = children[1]->value_length();
+      if (left_length > 0 && right_length > 0 && left_length != right_length) {
+        LOG_WARN("vector dimensions are not equal. left=%d, right=%d", left_length, right_length);
+        return RC::INVALID_ARGUMENT;
+      }
+    } break;
+
+    case FunctionExpr::FunctionType::VECTOR_TO_STRING: {
+      if (children.size() != 1 || children[0]->value_type() != AttrType::VECTORS) {
+        LOG_WARN("VECTOR_TO_STRING requires one vector argument");
+        return RC::INVALID_ARGUMENT;
+      }
+    } break;
+
+    case FunctionExpr::FunctionType::STRING_TO_VECTOR: {
+      if (children.size() != 1 || children[0]->value_type() != AttrType::CHARS) {
+        LOG_WARN("STRING_TO_VECTOR requires one string argument");
+        return RC::INVALID_ARGUMENT;
+      }
+    } break;
   }
 
   bound_expressions.emplace_back(std::move(expr));

@@ -234,6 +234,13 @@ RC LogicalPlanGenerator::create_filter_expressions(
                                      ? static_cast<Expression *>(new FieldExpr(filter_obj_right.field))
                                      : static_cast<Expression *>(new ValueExpr(filter_obj_right.value)));
 
+    // VECTOR 只支持相等/不等比较。必须在这里拒绝，否则执行期返回错误会让连接被断开。
+    if ((left->value_type() == AttrType::VECTORS || right->value_type() == AttrType::VECTORS) &&
+        filter_unit->comp() != EQUAL_TO && filter_unit->comp() != NOT_EQUAL) {
+      LOG_WARN("vector only supports equality comparison");
+      return RC::UNSUPPORTED;
+    }
+
     if (left->value_type() != right->value_type()) {
       auto left_to_right_cost = implicit_cast_cost(left->value_type(), right->value_type());
       auto right_to_left_cost = implicit_cast_cost(right->value_type(), left->value_type());

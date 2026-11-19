@@ -15,6 +15,10 @@ See the Mulan PSL v2 for more details. */
 #include "sql/expr/expression.h"
 #include "sql/expr/tuple.h"
 #include "sql/expr/arithmetic_operator.hpp"
+#include "common/type/vector_type.h"
+
+#include <cctype>
+#include <cmath>
 
 using namespace std;
 
@@ -141,6 +145,18 @@ ComparisonExpr::~ComparisonExpr() {}
 
 RC ComparisonExpr::compare_value(const Value &left, const Value &right, bool &result) const
 {
+  // VECTOR 只支持与 VECTOR 做相等/不等比较
+  if (left.attr_type() == AttrType::VECTORS || right.attr_type() == AttrType::VECTORS) {
+    if (left.attr_type() != AttrType::VECTORS || right.attr_type() != AttrType::VECTORS) {
+      LOG_WARN("vector can only be compared with another vector");
+      return RC::UNSUPPORTED;
+    }
+    if (comp_ != EQUAL_TO && comp_ != NOT_EQUAL) {
+      LOG_WARN("vector only supports equality comparison");
+      return RC::UNSUPPORTED;
+    }
+  }
+
   RC  rc         = RC::SUCCESS;
   int cmp_result = left.compare(right);
   result         = false;
@@ -548,6 +564,113 @@ RC ArithmeticExpr::try_get_value(Value &value) const
   }
 
   return calc_value(left_value, right_value, value);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+FunctionExpr::FunctionExpr(FunctionType type, vector<unique_ptr<Expression>> children, const string &distance_type)
+    : function_type_(type), children_(std::move(children)), distance_type_(upper_case(distance_type))
+{}
+
+FunctionExpr::FunctionExpr(FunctionType type, Expression *left, Expression *right, const string &distance_type)
+    : function_type_(type), distance_type_(upper_case(distance_type))
+{
+  if (left != nullptr) {
+    children_.emplace_back(left);
+  }
+  if (right != nullptr) {
+    children_.emplace_back(right);
+  }
+}
+
+string FunctionExpr::upper_case(const string &text)
+{
+  string result = text;
+  for (char &ch : result) {
+    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+  }
+  return result;
+}
+
+unique_ptr<Expression> FunctionExpr::copy() const
+{
+  vector<unique_ptr<Expression>> children;
+  children.reserve(children_.size());
+  for (const unique_ptr<Expression> &child : children_) {
+    children.emplace_back(child->copy());
+  }
+
+  auto expr = make_unique<FunctionExpr>(function_type_, std::move(children), distance_type_);
+  expr->set_name(name());
+  return expr;
+}
+
+RC FunctionExpr::calc_value(const vector<Value> &children_values, Value &value) const
+{
+  switch (function_type_) {
+    case FunctionType::DISTANCE: {
+      if (children_values.size() != 2) {
+        LOG_WARN("DISTANCE requires 2 arguments, but got %d", static_cast<int>(children_values.size()));
+        return RC::INVALID_ARGUMENT;
+      }
+      return VectorType::distance(children_values[0], children_values[1], distance_type_, value);
+    }
+
+    case FunctionType::VECTOR_TO_STRING: {
+      if (children_values.size() != 1 || children_values[0].attr_type() != AttrType::VECTORS) {
+        LOG_WARN("VECTOR_TO_STRING requires one vector argument");
+        return RC::INVALID_ARGUMENT;
+      }
+      value.set_string(children_values[0].to_string().c_str());
+      return RC::SUCCESS;
+    }
+
+    case FunctionType::STRING_TO_VECTOR: {
+      if (children_values.size() != 1 || children_values[0].attr_type() != AttrType::CHARS) {
+        LOG_WARN("STRING_TO_VECTOR requires one string argument");
+        return RC::INVALID_ARGUMENT;
+      }
+      return DataType::type_instance(AttrType::VECTORS)->set_value_from_str(value, children_values[0].get_string());
+    }
+  }
+
+  return RC::UNIMPLEMENTED;
+}
+
+RC FunctionExpr::get_value(const Tuple &tuple, Value &value) const
+{
+  vector<Value> children_values;
+  children_values.reserve(children_.size());
+
+  for (const unique_ptr<Expression> &child : children_) {
+    Value child_value;
+    RC    rc = child->get_value(tuple, child_value);
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to get value of function argument. rc=%s", strrc(rc));
+      return rc;
+    }
+    children_values.emplace_back(std::move(child_value));
+  }
+
+  return calc_value(children_values, value);
+}
+
+RC FunctionExpr::try_get_value(Value &value) const
+{
+  vector<Value> children_values;
+  children_values.reserve(children_.size());
+
+  for (const unique_ptr<Expression> &child : children_) {
+    Value child_value;
+    RC    rc = child->try_get_value(child_value);
+    if (rc != RC::SUCCESS) {
+      LOG_WARN("failed to get constant value of function argument. rc=%s", strrc(rc));
+      return rc;
+    }
+    children_values.emplace_back(std::move(child_value));
+  }
+
+  return calc_value(children_values, value);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

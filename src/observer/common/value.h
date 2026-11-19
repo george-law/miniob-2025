@@ -97,6 +97,11 @@ public:
   void set_boolean(bool val);
   void set_date(int val);
 
+  /**
+   * @brief 设置向量值，会深拷贝 data 中的 dim 个 float
+   */
+  void set_vector(const float *data, int dim);
+
   string to_string() const;
 
   int compare(const Value &other) const;
@@ -118,12 +123,23 @@ public:
   bool     get_boolean() const;
   int      get_date() const;
 
+  /**
+   * @brief 获取向量数据的起始地址，如果不是 VECTORS 类型返回 nullptr
+   */
+  const float *get_vector() const
+  {
+    return attr_type_ == AttrType::VECTORS ? reinterpret_cast<const float *>(value_.pointer_value_) : nullptr;
+  }
+  /// 向量维度（元素个数），非 VECTORS 类型返回 0
+  int get_vector_dim() const { return attr_type_ == AttrType::VECTORS ? length_ / static_cast<int>(sizeof(float)) : 0; }
+
 public:
   void set_int(int val);
   void set_float(float val);
   void set_string(const char *s, int len = 0);
   void set_empty_string(int len);
   void set_string_from_other(const Value &other);
+  void set_vector_from_other(const Value &other);
 
 private:
   AttrType attr_type_ = AttrType::UNDEFINED;

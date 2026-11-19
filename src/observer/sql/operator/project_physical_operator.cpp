@@ -43,7 +43,12 @@ RC ProjectPhysicalOperator::open(Trx *trx)
 RC ProjectPhysicalOperator::next()
 {
   if (children_.empty()) {
-    return RC::RECORD_EOF;
+    // 没有孩子算子（比如 SELECT 常量），固定输出一行
+    if (emitted_) {
+      return RC::RECORD_EOF;
+    }
+    emitted_ = true;
+    return RC::SUCCESS;
   }
   return children_[0]->next();
 }
@@ -55,9 +60,14 @@ RC ProjectPhysicalOperator::close()
   }
   return RC::SUCCESS;
 }
+
 Tuple *ProjectPhysicalOperator::current_tuple()
 {
-  tuple_.set_tuple(children_[0]->current_tuple());
+  if (!children_.empty()) {
+    tuple_.set_tuple(children_[0]->current_tuple());
+  } else {
+    tuple_.set_tuple(nullptr);
+  }
   return &tuple_;
 }
 

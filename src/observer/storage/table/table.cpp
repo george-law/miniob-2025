@@ -334,6 +334,21 @@ RC Table::set_value_to_record(char *record_data, const Value &value, const Field
 {
   size_t       copy_len = field->len();
   const size_t data_len = value.length();
+
+  if (field->type() == AttrType::VECTORS) {
+    // 向量必须维度完全一致，否则写进记录的数据会越界或残缺
+    if (value.attr_type() != AttrType::VECTORS || static_cast<int>(data_len) != field->len()) {
+      LOG_WARN("vector dimension mismatch. table name:%s, field name:%s, field len=%d, value len=%d",
+          table_meta_.name(),
+          field->name(),
+          field->len(),
+          static_cast<int>(data_len));
+      return RC::SCHEMA_FIELD_TYPE_MISMATCH;
+    }
+    memcpy(record_data + field->offset(), value.data(), field->len());
+    return RC::SUCCESS;
+  }
+
   if (field->type() == AttrType::CHARS) {
     if (copy_len > data_len) {
       copy_len = data_len + 1;

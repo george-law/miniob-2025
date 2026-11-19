@@ -11,6 +11,7 @@
 #include "sql/parser/yacc_sql.hpp"
 #include "sql/parser/lex_sql.h"
 #include "sql/expr/expression.h"
+#include "common/type/vector_type.h"
 
 using namespace std;
 
@@ -90,6 +91,10 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
         FLOAT_T
         DATE_T
         VECTOR_T
+        DISTANCE
+        VECTOR_TO_STRING
+        STRING_TO_VECTOR
+        AS
         HELP
         EXIT
         DOT //QUOTE
@@ -208,6 +213,8 @@ UnboundAggregateExpr *create_aggregate_expression(const char *aggregate_name,
 // commands should be a list but I use a single command instead
 %type <sql_node>            commands
 
+// AS 的优先级最低，保证 `a + b AS x` 的别名作用于整个表达式
+%precedence AS
 %left '+' '-'
 %left '*' '/'
 %right UMINUS
@@ -366,14 +373,28 @@ attr_def:
       $$ = new AttrInfoSqlNode;
       $$->type = (AttrType)$2;
       $$->name = $1;
-      $$->length = $4;
+      if ($$->type == AttrType::VECTORS) {
+        // VECTOR(n) 的 n 是元素个数，存储时每个元素占 4 字节
+        if ($4 <= 0 || $4 > VectorType::MAX_VECTOR_DIM) {
+          yyerror(&@$, sql_string, sql_result, scanner, "invalid vector dimension");
+          delete $$;
+          $$ = nullptr;
+          YYERROR;
+        }
+        $$->length = static_cast<size_t>($4) * sizeof(float);
+      } else {
+        $$->length = $4;
+      }
     }
     | ID type
     {
       $$ = new AttrInfoSqlNode;
       $$->type = (AttrType)$2;
       $$->name = $1;
-      $$->length = 4;
+      // VECTOR 不带括号时使用默认维度，其他类型长度为 4
+      $$->length = ($$->type == AttrType::VECTORS)
+                       ? static_cast<size_t>(VectorType::DEFAULT_VECTOR_DIM) * sizeof(float)
+                       : 4;
     }
     ;
 number:
@@ -450,6 +471,18 @@ value:
       $$ = new Value(tmp);
       free(tmp);
     }
+    | STRING_TO_VECTOR LBRACE SSS RBRACE {
+      char *tmp = common::substr($3, 1, strlen($3) - 2);
+      Value *parsed = new Value();
+      RC rc = DataType::type_instance(AttrType::VECTORS)->set_value_from_str(*parsed, tmp);
+      free(tmp);
+      $$ = parsed;
+      @$ = @1;
+      if (OB_FAIL(rc)) {
+        yyerror(&@$, sql_string, sql_result, scanner, "invalid vector literal");
+        YYERROR;
+      }
+    }
     ;
 storage_format:
     /* empty */
@@ -509,6 +542,16 @@ select_stmt:        /*  select 语句的语法解析树*/
       if ($6 != nullptr) {
         $$->selection.group_by.swap(*$6);
         delete $6;
+      }
+    }
+    | SELECT expression_list
+    {
+      // 支持没有 FROM 的常量查询，比如
+      // SELECT DISTANCE(STRING_TO_VECTOR('[1,2,3]'), STRING_TO_VECTOR('[2,3,4]'), 'COSINE');
+      $$ = new ParsedSqlNode(SCF_SELECT);
+      if ($2 != nullptr) {
+        $$->selection.expressions.swap(*$2);
+        delete $2;
       }
     }
     ;
@@ -573,6 +616,20 @@ expression:
     }
     | aggregate_expression {
       $$ = $1;
+    }
+    | DISTANCE LBRACE expression COMMA expression COMMA SSS RBRACE {
+      char *distance_type = common::substr($7, 1, strlen($7) - 2);
+      $$ = new FunctionExpr(FunctionExpr::FunctionType::DISTANCE, $3, $5, distance_type);
+      free(distance_type);
+      $$->set_name(token_name(sql_string, &@$));
+    }
+    | VECTOR_TO_STRING LBRACE expression RBRACE {
+      $$ = new FunctionExpr(FunctionExpr::FunctionType::VECTOR_TO_STRING, $3, nullptr, "");
+      $$->set_name(token_name(sql_string, &@$));
+    }
+    | expression AS ID %prec AS {
+      $$ = $1;
+      $$->set_name($3);
     }
     ;
 

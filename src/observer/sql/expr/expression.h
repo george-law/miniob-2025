@@ -46,6 +46,7 @@ enum class ExprType
   COMPARISON,   ///< 需要做比较的表达式
   CONJUNCTION,  ///< 多个表达式使用同一种关系(AND或OR)来联结
   ARITHMETIC,   ///< 算术运算
+  FUNCTION,     ///< 函数调用，比如 DISTANCE、VECTOR_TO_STRING
   AGGREGATION,  ///< 聚合运算
 };
 
@@ -437,6 +438,63 @@ private:
   Type                   arithmetic_type_;
   unique_ptr<Expression> left_;
   unique_ptr<Expression> right_;
+};
+
+/**
+ * @brief 函数表达式
+ * @ingroup Expression
+ * @details 支持向量相关的内置函数：
+ *          DISTANCE(vector, vector, 'COSINE'/'EUCLIDEAN'/'DOT')
+ *          VECTOR_TO_STRING(vector)
+ *          STRING_TO_VECTOR(string)
+ */
+class FunctionExpr : public Expression
+{
+public:
+  enum class FunctionType
+  {
+    DISTANCE,         ///< 计算两个向量之间的距离
+    VECTOR_TO_STRING, ///< 向量转字符串
+    STRING_TO_VECTOR, ///< 字符串转向量
+  };
+
+public:
+  FunctionExpr(FunctionType type, vector<unique_ptr<Expression>> children, const string &distance_type = "");
+  FunctionExpr(FunctionType type, Expression *left, Expression *right, const string &distance_type);
+  virtual ~FunctionExpr() = default;
+
+  ExprType type() const override { return ExprType::FUNCTION; }
+
+  AttrType value_type() const override
+  {
+    switch (function_type_) {
+      case FunctionType::DISTANCE: return AttrType::FLOATS;
+      case FunctionType::VECTOR_TO_STRING: return AttrType::CHARS;
+      case FunctionType::STRING_TO_VECTOR: return AttrType::VECTORS;
+    }
+    return AttrType::UNDEFINED;
+  }
+
+  RC get_value(const Tuple &tuple, Value &value) const override;
+
+  RC try_get_value(Value &value) const override;
+
+  unique_ptr<Expression> copy() const override;
+
+  FunctionType function_type() const { return function_type_; }
+  const char  *distance_type() const { return distance_type_.c_str(); }
+
+  vector<unique_ptr<Expression>> &children() { return children_; }
+
+  static string upper_case(const string &text);
+
+private:
+  RC calc_value(const vector<Value> &children_values, Value &value) const;
+
+private:
+  FunctionType                   function_type_;
+  vector<unique_ptr<Expression>> children_;
+  string                         distance_type_;  ///< 仅 DISTANCE 使用，保存大写后的度量方式
 };
 
 class UnboundAggregateExpr : public Expression
