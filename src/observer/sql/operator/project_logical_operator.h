@@ -35,4 +35,20 @@ public:
 
   vector<unique_ptr<Expression>>       &expressions() { return expressions_; }
   const vector<unique_ptr<Expression>> &expressions() const { return expressions_; }
+
+  /**
+   * @brief 是否是常量查询
+   * @details 常量查询指的是没有 FROM 子句的查询，例如 select 1。
+   * 这种查询本来就没有数据源，需要输出一行。
+   * 而下面这种查询虽然最终也没有数据源，但它的结果应该是 0 行：
+   *   select * from t where 1 > 1.5
+   * 这里 where 条件恒为假，优化器会把数据源整个去掉。
+   * 两种情况在物理算子看来都是"没有孩子"，必须用这个标记区分开，
+   * 否则会输出一行取不到字段值的垃圾数据，导致执行报错。
+   */
+  bool is_constant_select() const { return constant_select_; }
+  void set_constant_select(bool flag) { constant_select_ = flag; }
+
+private:
+  bool constant_select_ = false;
 };

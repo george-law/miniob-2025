@@ -47,9 +47,20 @@ public:
 
   RC tuple_schema(TupleSchema &schema) const override;
 
+  /**
+   * @brief 是否是常量查询（没有 FROM 子句的查询），例如 select 1
+   * @details 常量查询没有数据源，输出一行。
+   * 而数据源被优化器去掉的查询（例如 where 条件恒为假），虽然也没有孩子，
+   * 但结果应该是 0 行。两种情况必须区分，否则会输出一行取不到字段值的数据。
+   */
+  bool is_constant_select() const { return constant_select_; }
+  void set_constant_select(bool flag) { constant_select_ = flag; }
+
 private:
   vector<unique_ptr<Expression>>          expressions_;
   ExpressionTuple<unique_ptr<Expression>> tuple_;
-  /// 没有孩子算子时（SELECT 常量），只输出一行
+  /// 常量查询只输出一行
   bool emitted_ = false;
+  /// 是否是常量查询
+  bool constant_select_ = false;
 };

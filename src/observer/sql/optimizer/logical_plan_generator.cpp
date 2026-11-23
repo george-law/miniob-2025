@@ -189,6 +189,9 @@ RC LogicalPlanGenerator::create_plan(SelectStmt *select_stmt, unique_ptr<Logical
       make_unique<ProjectLogicalOperator>(std::move(select_stmt->query_expressions()));
   if (current_oper) {
     project_oper->add_child(std::move(current_oper));
+  } else {
+    // 没有 FROM 也没有 WHERE，是一个常量查询，比如 select 1。这种查询输出一行。
+    static_cast<ProjectLogicalOperator *>(project_oper.get())->set_constant_select(true);
   }
 
   logical_operator = std::move(project_oper);

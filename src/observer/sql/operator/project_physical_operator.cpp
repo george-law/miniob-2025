@@ -43,8 +43,11 @@ RC ProjectPhysicalOperator::open(Trx *trx)
 RC ProjectPhysicalOperator::next()
 {
   if (children_.empty()) {
-    // 没有孩子算子（比如 SELECT 常量），固定输出一行
-    if (emitted_) {
+    // 没有孩子算子。只有常量查询（比如 SELECT 1）才输出一行。
+    // 其它情况是数据源被优化器去掉了（比如 where 条件恒为假，数据源和谓词都被删除），
+    // 这种查询的结果应该是 0 行。如果也输出一行，这一行的字段值是取不到的，
+    // 会导致写结果的时候报错，连接被断开。
+    if (!constant_select_ || emitted_) {
       return RC::RECORD_EOF;
     }
     emitted_ = true;

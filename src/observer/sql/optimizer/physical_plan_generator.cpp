@@ -238,6 +238,7 @@ RC PhysicalPlanGenerator::create_plan(ProjectLogicalOperator &project_oper, uniq
   }
 
   auto project_operator = make_unique<ProjectPhysicalOperator>(std::move(project_oper.expressions()));
+  project_operator->set_constant_select(project_oper.is_constant_select());
   if (child_phy_oper) {
     project_operator->add_child(std::move(child_phy_oper));
   }
