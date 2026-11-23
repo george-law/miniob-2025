@@ -54,6 +54,10 @@ RC GroupByPhysicalOperator::aggregate(AggregatorList &aggregator_list, const Tup
   const int size = static_cast<int>(aggregator_list.size());
   for (int i = 0; i < size; i++) {
     Aggregator *aggregator = aggregator_list[i].get();
+    if (nullptr == aggregator) {
+      LOG_WARN("aggregator is null. aggregator num: %d, index: %d", size, i);
+      return RC::INTERNAL;
+    }
 
     rc = tuple.cell_at(i, value);
     if (OB_FAIL(rc)) {

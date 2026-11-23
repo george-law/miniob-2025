@@ -34,3 +34,103 @@ RC SumAggregator::evaluate(Value& result)
   result = value_;
   return RC::SUCCESS;
 }
+
+RC CountAggregator::accumulate(const Value &value)
+{
+  count_++;
+  return RC::SUCCESS;
+}
+
+RC CountAggregator::evaluate(Value &result)
+{
+  result.set_int(static_cast<int>(count_));
+  return RC::SUCCESS;
+}
+
+RC MaxAggregator::accumulate(const Value &value)
+{
+  if (!inited_) {
+    value_ = value;
+    inited_ = true;
+    return RC::SUCCESS;
+  }
+
+  if (value_.compare(value) < 0) {
+    value_ = value;
+  }
+  return RC::SUCCESS;
+}
+
+RC MaxAggregator::evaluate(Value &result)
+{
+  if (!inited_) {
+    // 没有 accumulate 过。当前系统不支持 NULL，返回 0。
+    result.set_int(0);
+    return RC::SUCCESS;
+  }
+  result = value_;
+  return RC::SUCCESS;
+}
+
+RC MinAggregator::accumulate(const Value &value)
+{
+  if (!inited_) {
+    value_ = value;
+    inited_ = true;
+    return RC::SUCCESS;
+  }
+
+  if (value_.compare(value) > 0) {
+    value_ = value;
+  }
+  return RC::SUCCESS;
+}
+
+RC MinAggregator::evaluate(Value &result)
+{
+  if (!inited_) {
+    // 没有 accumulate 过。当前系统不支持 NULL，返回 0。
+    result.set_int(0);
+    return RC::SUCCESS;
+  }
+  result = value_;
+  return RC::SUCCESS;
+}
+
+RC AvgAggregator::accumulate(const Value &value)
+{
+  if (sum_.attr_type() == AttrType::UNDEFINED) {
+    sum_ = value;
+  } else {
+    // 和 SumAggregator 一样，直接把结果写回 sum_，这样 Value::add 可以从 sum_ 推断出正确的类型
+    RC rc = Value::add(value, sum_, sum_);
+    if (OB_FAIL(rc)) {
+      LOG_WARN("failed to add value. rc=%s", strrc(rc));
+      return rc;
+    }
+  }
+  count_++;
+  return RC::SUCCESS;
+}
+
+RC AvgAggregator::evaluate(Value &result)
+{
+  if (count_ == 0) {
+    // 当前系统不支持 NULL，返回 0。
+    result.set_int(0);
+    return RC::SUCCESS;
+  }
+
+  // 平均值统一用浮点数表示。整数类型没有实现 divide，所以这里手工计算。
+  if (sum_.attr_type() == AttrType::INTS) {
+    result.set_float(static_cast<float>(sum_.get_int()) / static_cast<float>(count_));
+    return RC::SUCCESS;
+  }
+  if (sum_.attr_type() == AttrType::FLOATS) {
+    result.set_float(sum_.get_float() / static_cast<float>(count_));
+    return RC::SUCCESS;
+  }
+
+  result = sum_;
+  return RC::SUCCESS;
+}
