@@ -46,14 +46,19 @@ RC ParseStage::handle_request(SQLStageEvent *sql_event)
     LOG_WARN("got multi sql commands but only 1 will be handled");
   }
 
-  unique_ptr<ParsedSqlNode> sql_node = std::move(parsed_sql_result.sql_nodes().front());
-  if (sql_node->flag == SCF_ERROR) {
-    // set error information to event
-    rc = RC::SQL_SYNTAX;
-    sql_result->set_return_code(rc);
-    sql_result->set_state_string("Failed to parse sql");
-    return rc;
+  // 语法错误节点不一定在第一个。sql_parse 在检测到语句后面还有残留 token 时，
+  // 会把错误节点追加到末尾，所以这里必须检查所有的节点。
+  for (const auto &node : parsed_sql_result.sql_nodes()) {
+    if (node->flag == SCF_ERROR) {
+      // set error information to event
+      rc = RC::SQL_SYNTAX;
+      sql_result->set_return_code(rc);
+      sql_result->set_state_string("Failed to parse sql");
+      return rc;
+    }
   }
+
+  unique_ptr<ParsedSqlNode> sql_node = std::move(parsed_sql_result.sql_nodes().front());
 
   sql_event->set_sql_node(std::move(sql_node));
 

@@ -863,6 +863,21 @@ int sql_parse(const char *s, ParsedSqlResult *sql_result) {
   scan_string(s, scanner);
   int result = yyparse(s, sql_result, scanner);
 
+  // 语法分析成功后，还要检查输入是否被完整消费掉。
+  // 顶层规则是 commands: command_wrapper opt_semicolon，语句后面如果还有残留的
+  // token（比如 select * from t1 left join t2 on ... 中的 left、order by、limit 等
+  // 尚未支持的语法），bison 会认为语句已经结束，剩下的部分被静默丢弃，
+  // 导致执行的是一个被截断的语句并返回错误的结果。这里显式地把它报成语法错误。
+  if (0 == result) {
+    YYSTYPE lval;
+    YYLTYPE lloc;
+    int    token = yylex(&lval, &lloc, scanner);
+    if (0 != token) {
+      yyerror(&lloc, s, sql_result, scanner, "unexpected token at the end of the statement");
+      result = 1;
+    }
+  }
+
   for (char *ptr : allocated_strings) {
     free(ptr);
   }
